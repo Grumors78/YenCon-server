@@ -1,0 +1,22 @@
+import "dotenv/config";
+
+const need = (name) => {
+  const v = process.env[name];
+  if (!v) throw new Error(`Missing ${name} in .env`);
+  return v;
+};
+
+export const config = {
+  port: Number(process.env.PORT) || 5000,
+  mongoUri: need("MONGODB_URI"),
+  jwtSecret: need("JWT_SECRET"),
+  jwtExpires: process.env.JWT_EXPIRES || "7d",
+  cloudinary: {
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME || "",
+    apiKey: process.env.CLOUDINARY_API_KEY || "",
+    apiSecret: process.env.CLOUDINARY_API_SECRET || "",
+  },
+  clientOrigins: (process.env.CLIENT_ORIGIN || "").split(",").map((s) => s.trim()).filter(Boolean),
+};
+
+if (config.jwtSecret.length < 32) throw new Error("JWT_SECRET must be at least 32 characters");
