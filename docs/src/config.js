@@ -16,6 +16,13 @@ export const config = {
     apiKey: process.env.CLOUDINARY_API_KEY || "",
     apiSecret: process.env.CLOUDINARY_API_SECRET || "",
   },
+  // Password-reset emails. All optional: without them, "Forgot password" says it is unavailable.
+  mail: {
+    brevoKey: process.env.BREVO_API_KEY || "",
+    from: process.env.MAIL_FROM || "",
+    fromName: process.env.MAIL_FROM_NAME || "Yen Con",
+  },
+  appUrl: (process.env.APP_URL || "").trim().replace(/\/+$/, ""), // the main app, e.g. https://yencon.onrender.com
   clientOrigins: (process.env.CLIENT_ORIGIN || "").split(",").map((s) => s.trim()).filter(Boolean),
 };
 

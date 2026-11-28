@@ -9,6 +9,8 @@ const userSchema = new mongoose.Schema(
     role: { type: String, enum: ["customer", "vendor", "admin"], default: "customer" },
     suspended: { type: Boolean, default: false },
     passwordChangedAt: { type: Date },
+    resetTokenHash: { type: String, select: false }, // sha-256 of the emailed reset token (never the token itself)
+    resetExpires: { type: Date },
   },
   { timestamps: true }
 );

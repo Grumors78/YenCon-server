@@ -1,9 +1,13 @@
+import crypto from "node:crypto";
 import { Router } from "express";
+import mongoose from "mongoose";
+import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 import { config } from "../config.js";
 import { requireAuth } from "../middleware/auth.js";
+import { mailReady, sendMail, resetEmail } from "../mail.js";
 
 const router = Router();
 const isStr = (v) => typeof v === "string"; // blocks NoSQL injection via objects like {"$gt": ""}
@@ -70,6 +74,58 @@ router.post("/change-password", requireAuth, async (req, res, next) => {
     user.passwordChangedAt = new Date();
     await user.save();
     res.json({ token: sign(user), user: user.toPublic() }); // fresh token so this device stays logged in
+  } catch (err) { next(err); }
+});
+
+// ---- Forgot password -------------------------------------------------------------------------
+const RESET_MINUTES = 30;
+const sha256 = (s) => crypto.createHash("sha256").update(s).digest("hex");
+const hourly = (limit, message) => rateLimit({ windowMs: 60 * 60 * 1000, limit, standardHeaders: true, legacyHeaders: false, message: { error: message } });
+const forgotLimiter = hourly(5, "Too many reset requests. Try again in an hour.");
+const resetLimiter = hourly(20, "Too many attempts. Try again in an hour.");
+
+async function sendResetLink(email) {
+  const user = await User.findOne({ email });
+  if (!user || user.suspended) return;
+  // A link went out less than 2 minutes ago: don't flood the inbox.
+  if (user.resetExpires && user.resetExpires.getTime() - Date.now() > (RESET_MINUTES - 2) * 60 * 1000) return;
+
+  const token = crypto.randomBytes(32).toString("hex");
+  await User.updateOne(
+    { _id: user._id },
+    { $set: { resetTokenHash: sha256(token), resetExpires: new Date(Date.now() + RESET_MINUTES * 60 * 1000) } }
+  );
+  const mail = resetEmail({ name: user.name, link: `${config.appUrl}/reset-password?token=${token}`, minutes: RESET_MINUTES });
+  await sendMail({ to: user.email, ...mail });
+}
+
+router.post("/forgot-password", forgotLimiter, (req, res) => {
+  if (!mailReady()) return res.status(503).json({ error: "Password reset by email isn't available right now. Please contact the Yen Con team." });
+  const id = parseLogin(req.body?.email);
+  if (!id?.email) return res.status(400).json({ error: "Enter the email address you signed up with." });
+  // Same answer whether or not the account exists, sent before any lookup, so nothing leaks.
+  res.json({ ok: true, message: `If an account uses that email, a reset link is on its way. It works for ${RESET_MINUTES} minutes.` });
+  sendResetLink(id.email).catch((err) => console.error("Reset email failed:", err.message));
+});
+
+router.post("/reset-password", resetLimiter, async (req, res, next) => {
+  try {
+    const { token, password } = req.body || {};
+    const invalid = () => res.status(400).json({ error: "This reset link is invalid or has expired. Ask for a new one." });
+    if (!isStr(token) || !/^[a-f0-9]{64}$/.test(token)) return invalid();
+    if (!isStr(password) || password.length < 8 || password.length > 72) return res.status(400).json({ error: "Password must be 8 to 72 characters." });
+
+    const user = await User.findOne({ resetTokenHash: sha256(token), resetExpires: mongoose.trusted({ $gt: new Date() }) });
+    if (!user) return invalid();
+
+    await User.updateOne(
+      { _id: user._id },
+      {
+        $set: { passwordHash: await bcrypt.hash(password, 12), passwordChangedAt: new Date() }, // signs out every older login
+        $unset: { resetTokenHash: 1, resetExpires: 1 }, // the link works once
+      }
+    );
+    res.json({ ok: true });
   } catch (err) { next(err); }
 });
 

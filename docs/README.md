@@ -7,6 +7,7 @@
 
 ## Endpoints
 - Auth: `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/change-password`, `GET /api/auth/me`
+- Forgot password (email): `POST /api/auth/forgot-password` `{ email }`, `POST /api/auth/reset-password` `{ token, password }`. Needs `BREVO_API_KEY`, `MAIL_FROM` and `APP_URL`. Accounts with only a phone number can't use it: reset those from the admin app.
 - Products (public): `GET /api/products?q=&category=&town=&page=`, `GET /api/products/:id`
 - Shops (public): `GET /api/vendors/:id`
 - Vendor only: `GET/PUT /api/vendors/me`, `GET /api/products/mine`, `POST /api/products`, `PUT/DELETE /api/products/:id`, `POST /api/uploads/sign`
