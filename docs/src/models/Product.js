@@ -10,6 +10,7 @@ const productSchema = new mongoose.Schema(
     images: { type: [String], default: [] },
     soldOut: { type: Boolean, default: false },
     hidden: { type: Boolean, default: false }, // set by an admin when moderating
+    promoted: { type: Boolean, default: false, index: true }, // shown on the Ads page; set by an admin
   },
   { timestamps: true }
 );
@@ -26,6 +27,7 @@ productSchema.methods.toPublic = function () {
     images: this.images,
     soldOut: this.soldOut,
     hidden: this.hidden,
+    promoted: this.promoted === true,
     createdAt: this.createdAt,
     vendorId: v ? v._id : this.vendor,
     vendor: v ? v.toPublic() : undefined,

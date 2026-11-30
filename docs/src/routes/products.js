@@ -40,6 +40,7 @@ router.get("/", async (req, res, next) => {
     // mongoose.trusted marks operators we wrote ourselves, so the injection guard leaves them alone.
     const filter = { hidden: false, vendor: mongoose.trusted({ $in: vendorIds }) };
     if (category) filter.category = category;
+    if (req.query.promoted === "1") filter.promoted = true; // the Ads page
     if (q) filter.$text = mongoose.trusted({ $search: q });
 
     const [items, total] = await Promise.all([

@@ -69,6 +69,8 @@ router.patch("/products/:id", async (req, res, next) => {
     if (!p) return bad(res);
     const hidden = flag(req.body, "hidden");
     if (hidden !== undefined) p.hidden = hidden;
+    const promoted = flag(req.body, "promoted");
+    if (promoted !== undefined) p.promoted = promoted;
     await p.save();
     res.json({ ok: true });
   } catch (err) { next(err); }
