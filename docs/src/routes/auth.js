@@ -28,14 +28,14 @@ function parseLogin(raw) {
 
 router.post("/signup", async (req, res, next) => {
   try {
-    const { name, login, password, role } = req.body || {};
+    const { name, login, password } = req.body || {};
     const id = parseLogin(login);
     if (!isStr(name) || name.trim().length < 2 || name.length > 80) return res.status(400).json({ error: "Enter your full name." });
     if (!id) return res.status(400).json({ error: "Enter a valid email or phone number." });
     if (!isStr(password) || password.length < 8 || password.length > 72) return res.status(400).json({ error: "Password must be 8 to 72 characters." });
-    if (!["customer", "vendor"].includes(role)) return res.status(400).json({ error: "Choose buyer or seller." });
 
-    const user = await User.create({ name: name.trim(), ...id, role, passwordHash: await bcrypt.hash(password, 12) });
+    // Everyone starts as a normal member who can buy. Opening a shop (PUT /vendors/me) is what makes someone a seller.
+    const user = await User.create({ name: name.trim(), ...id, role: "customer", passwordHash: await bcrypt.hash(password, 12) });
     res.status(201).json({ token: sign(user), user: user.toPublic() });
   } catch (err) {
     if (err.code === 11000) return res.status(409).json({ error: "An account with these details already exists." });

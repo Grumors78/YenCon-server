@@ -1,20 +1,22 @@
 import { Router } from "express";
 import Vendor from "../models/Vendor.js";
+import User from "../models/User.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { TOWNS } from "../constants.js";
 import { ID, text, optText, phone, images } from "../validate.js";
 
 const router = Router();
-const vendorOnly = [requireAuth, requireRole("vendor")];
+// Any signed-in member can open a shop. Admins can't.
+const members = [requireAuth, requireRole("customer", "vendor")];
 
-router.get("/me", ...vendorOnly, async (req, res, next) => {
+router.get("/me", ...members, async (req, res, next) => {
   try {
     const v = await Vendor.findOne({ user: req.user._id });
     res.json({ vendor: v ? v.toPublic() : null });
   } catch (err) { next(err); }
 });
 
-router.put("/me", ...vendorOnly, async (req, res, next) => {
+router.put("/me", ...members, async (req, res, next) => {
   try {
     const { shop, description, town, whatsapp, logo } = req.body || {};
     const s = text(shop, 2, 60), d = optText(description, 300), w = phone(whatsapp);
@@ -31,7 +33,10 @@ router.put("/me", ...vendorOnly, async (req, res, next) => {
       { shop: s, description: d, town, whatsapp: w, logo: logo || "" },
       { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true }
     );
-    res.json({ vendor: v.toPublic() });
+    // Opening a shop is what turns a member into a seller.
+    if (req.user.role === "customer") await User.updateOne({ _id: req.user._id }, { role: "vendor" });
+    const user = await User.findById(req.user._id);
+    res.json({ vendor: v.toPublic(), user: user.toPublic() });
   } catch (err) { next(err); }
 });
 

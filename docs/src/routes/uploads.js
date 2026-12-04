@@ -7,7 +7,7 @@ const router = Router();
 
 // The browser uploads photos straight to Cloudinary using this one-time signature,
 // so your server never handles the image files and your API secret stays private.
-router.post("/sign", requireAuth, requireRole("vendor"), (_req, res) => {
+router.post("/sign", requireAuth, requireRole("customer", "vendor"), (_req, res) => {
   const { cloudName, apiKey, apiSecret } = config.cloudinary;
   if (!cloudName || !apiKey || !apiSecret) return res.status(503).json({ error: "Photo uploads are not set up yet." });
 
