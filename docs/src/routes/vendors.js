@@ -4,6 +4,7 @@ import User from "../models/User.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { TOWNS } from "../constants.js";
 import { ID, text, optText, phone, images } from "../validate.js";
+import { deleteImages } from "../cloudinary.js";
 
 const router = Router();
 // Any signed-in member can open a shop. Admins can't.
@@ -33,6 +34,7 @@ router.put("/me", ...members, async (req, res, next) => {
       { shop: s, description: d, town, whatsapp: w, logo: logo || "" },
       { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true }
     );
+    if (existing?.logo && existing.logo !== (logo || "")) deleteImages([existing.logo]); // the old logo was replaced or removed
     // Opening a shop is what turns a member into a seller.
     if (req.user.role === "customer") await User.updateOne({ _id: req.user._id }, { role: "vendor" });
     const user = await User.findById(req.user._id);

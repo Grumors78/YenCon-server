@@ -17,6 +17,29 @@ const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 12);
 
 const sign = (user) => jwt.sign({ sub: user._id }, config.jwtSecret, { expiresIn: config.jwtExpires });
 
+// ---- Login lockout: 5 wrong passwords in a row locks that account for 15 minutes ----------------
+const LOCK_AFTER = 5;
+const LOCK_MINUTES = 15;
+const lockedMessage = (until) => {
+  const mins = Math.max(1, Math.ceil((until.getTime() - Date.now()) / 60000));
+  return `Too many wrong passwords. This account is locked for ${mins} more minute${mins === 1 ? "" : "s"}.`;
+};
+
+// Counts a wrong password. Returns the unlock time if this one tipped the account into a lock, else null.
+async function recordFailedLogin(user) {
+  const now = Date.now();
+  const stale = !user.lastFailedAt || now - user.lastFailedAt.getTime() > LOCK_MINUTES * 60 * 1000; // old mistakes are forgiven
+  const updated = await User.findOneAndUpdate(
+    { _id: user._id },
+    stale ? { $set: { failedLogins: 1, lastFailedAt: new Date(now) } } : { $inc: { failedLogins: 1 }, $set: { lastFailedAt: new Date(now) } },
+    { new: true }
+  );
+  if (!updated || updated.failedLogins < LOCK_AFTER) return null;
+  const until = new Date(now + LOCK_MINUTES * 60 * 1000);
+  await User.updateOne({ _id: user._id }, { $set: { lockUntil: until, failedLogins: 0 } });
+  return until;
+}
+
 // Turns "a@b.com" or "0803 123 4567" into a lookup like { email } or { phone }.
 function parseLogin(raw) {
   if (!isStr(raw)) return null;
@@ -53,10 +76,23 @@ router.post("/login", async (req, res, next) => {
     const user = await User.findOne(id).select("+passwordHash");
     const hash = typeof user?.passwordHash === "string" ? user.passwordHash : null;
     if (user && !hash) console.warn("A user record has no passwordHash. Is this database shared with another app?");
+
+    // Locked: refuse before checking the password, so guessing during a lock gets nowhere (even a right guess).
+    if (user?.lockUntil && user.lockUntil.getTime() > Date.now()) return res.status(429).json({ error: lockedMessage(user.lockUntil) });
+
     // Compare even when no user exists so response time doesn't reveal which accounts exist.
     const ok = await bcrypt.compare(password, hash || DUMMY_HASH);
-    if (!user || !hash || !ok) return bad();
+    if (!user || !hash || !ok) {
+      if (user && hash) {
+        const until = await recordFailedLogin(user);
+        if (until) return res.status(429).json({ error: lockedMessage(until) });
+      }
+      return bad();
+    }
     if (user.suspended) return res.status(403).json({ error: "This account is suspended." });
+    if (user.failedLogins || user.lockUntil) {
+      await User.updateOne({ _id: user._id }, { $set: { failedLogins: 0 }, $unset: { lockUntil: 1, lastFailedAt: 1 } });
+    }
     res.json({ token: sign(user), user: user.toPublic() });
   } catch (err) {
     next(err);
@@ -72,6 +108,8 @@ router.post("/change-password", requireAuth, async (req, res, next) => {
     if (!ok) return res.status(400).json({ error: "Your current password is wrong." });
     user.passwordHash = await bcrypt.hash(newPassword, 12);
     user.passwordChangedAt = new Date();
+    user.failedLogins = 0;
+    user.lockUntil = undefined;
     await user.save();
     res.json({ token: sign(user), user: user.toPublic() }); // fresh token so this device stays logged in
   } catch (err) { next(err); }
@@ -121,8 +159,8 @@ router.post("/reset-password", resetLimiter, async (req, res, next) => {
     await User.updateOne(
       { _id: user._id },
       {
-        $set: { passwordHash: await bcrypt.hash(password, 12), passwordChangedAt: new Date() }, // signs out every older login
-        $unset: { resetTokenHash: 1, resetExpires: 1 }, // the link works once
+        $set: { passwordHash: await bcrypt.hash(password, 12), passwordChangedAt: new Date(), failedLogins: 0 }, // signs out every older login
+        $unset: { resetTokenHash: 1, resetExpires: 1, lockUntil: 1, lastFailedAt: 1 }, // the link works once, and it unlocks the account
       }
     );
     res.json({ ok: true });

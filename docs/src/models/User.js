@@ -11,6 +11,9 @@ const userSchema = new mongoose.Schema(
     passwordChangedAt: { type: Date },
     resetTokenHash: { type: String, select: false }, // sha-256 of the emailed reset token (never the token itself)
     resetExpires: { type: Date },
+    failedLogins: { type: Number, default: 0 }, // wrong passwords in a row (login lockout)
+    lastFailedAt: { type: Date },
+    lockUntil: { type: Date }, // while this is in the future, logins are refused
   },
   { timestamps: true }
 );

@@ -23,7 +23,8 @@ export const config = {
     fromName: process.env.MAIL_FROM_NAME || "Yen Con",
   },
   appUrl: (process.env.APP_URL || "").trim().replace(/\/+$/, ""), // the main app, e.g. https://yencon.onrender.com
-  clientOrigins: (process.env.CLIENT_ORIGIN || "").split(",").map((s) => s.trim()).filter(Boolean),
+  // Browsers send origins with no trailing slash, in lower case. Clean what was typed in .env to match.
+  clientOrigins: (process.env.CLIENT_ORIGIN || "").split(",").map((s) => s.trim().replace(/\/+$/, "").toLowerCase()).filter(Boolean),
 };
 
 if (config.jwtSecret.length < 32) throw new Error("JWT_SECRET must be at least 32 characters");

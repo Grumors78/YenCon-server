@@ -5,6 +5,7 @@ import Vendor from "../models/Vendor.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { CATEGORIES, TOWNS } from "../constants.js";
 import { ID, isStr, text, optText, images } from "../validate.js";
+import { deleteImages } from "../cloudinary.js";
 
 const router = Router();
 const vendorOnly = [requireAuth, requireRole("vendor")];
@@ -90,9 +91,11 @@ router.put("/:id", ...vendorOnly, async (req, res, next) => {
     if (!p) return res.status(404).json({ error: "Product not found." });
     const { data, error } = parse(req.body);
     if (error) return res.status(400).json({ error });
+    const before = [...p.images];
     Object.assign(p, data);
     if (typeof req.body.soldOut === "boolean") p.soldOut = req.body.soldOut;
     await p.save();
+    deleteImages(before.filter((u) => !p.images.includes(u))); // photos the seller removed or replaced
     res.json({ product: p.toPublic() });
   } catch (err) { next(err); }
 });
@@ -101,8 +104,9 @@ router.delete("/:id", ...vendorOnly, async (req, res, next) => {
   try {
     const shop = await myShop(req);
     if (!shop || !ID.test(req.params.id)) return res.status(404).json({ error: "Product not found." });
-    const r = await Product.deleteOne({ _id: req.params.id, vendor: shop._id }); // owner only
-    if (!r.deletedCount) return res.status(404).json({ error: "Product not found." });
+    const gone = await Product.findOneAndDelete({ _id: req.params.id, vendor: shop._id }); // owner only
+    if (!gone) return res.status(404).json({ error: "Product not found." });
+    deleteImages(gone.images);
     res.json({ ok: true });
   } catch (err) { next(err); }
 });
