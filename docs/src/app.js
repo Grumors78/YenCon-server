@@ -8,6 +8,9 @@ import vendorRoutes from "./routes/vendors.js";
 import productRoutes from "./routes/products.js";
 import uploadRoutes from "./routes/uploads.js";
 import adminRoutes from "./routes/admin.js";
+import savedRoutes from "./routes/saved.js";
+import notificationRoutes from "./routes/notifications.js";
+import supportRoutes from "./routes/support.js";
 
 const app = express();
 app.set("trust proxy", 1); // correct client IPs behind Render, Railway, Vercel
@@ -36,13 +39,18 @@ app.use(express.json({ limit: "10kb" }));
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, skip: (req) => req.method === "GET", standardHeaders: true, legacyHeaders: false, message: { error: "Too many attempts. Try again in a few minutes." } });
 
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
-const apiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 400, standardHeaders: true, legacyHeaders: false, message: { error: "Too many requests. Slow down." } });
+// The red-badge check is tiny and the app asks for it now and then, so it doesn't count toward the limit.
+const apiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 400, skip: (req) => req.method === "GET" && req.path === "/notifications/unread-count", standardHeaders: true, legacyHeaders: false, message: { error: "Too many requests. Slow down." } });
+const supportLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 6, standardHeaders: true, legacyHeaders: false, message: { error: "You've sent several messages already. Please try again later, or chat with us on WhatsApp." } });
 app.use("/api", apiLimiter);
 app.use("/api/auth", authLimiter, authRoutes);
 app.use("/api/vendors", vendorRoutes);
 app.use("/api/products", productRoutes);
 app.use("/api/uploads", uploadRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/saved", savedRoutes);
+app.use("/api/notifications", notificationRoutes);
+app.use("/api/support", supportLimiter, supportRoutes);
 
 app.use((_req, res) => res.status(404).json({ error: "Not found." }));
 app.use((err, _req, res, _next) => {

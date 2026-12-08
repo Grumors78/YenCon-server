@@ -6,6 +6,7 @@ import { requireAuth, requireRole } from "../middleware/auth.js";
 import { CATEGORIES, TOWNS } from "../constants.js";
 import { ID, isStr, text, optText, images } from "../validate.js";
 import { deleteImages } from "../cloudinary.js";
+import { notifySavers, naira } from "../notify.js";
 
 const router = Router();
 const vendorOnly = [requireAuth, requireRole("vendor")];
@@ -92,10 +93,16 @@ router.put("/:id", ...vendorOnly, async (req, res, next) => {
     const { data, error } = parse(req.body);
     if (error) return res.status(400).json({ error });
     const before = [...p.images];
+    const was = { price: p.price, soldOut: p.soldOut };
     Object.assign(p, data);
     if (typeof req.body.soldOut === "boolean") p.soldOut = req.body.soldOut;
     await p.save();
     deleteImages(before.filter((u) => !p.images.includes(u))); // photos the seller removed or replaced
+    if (!p.hidden) { // tell the people who saved this product
+      if (p.price < was.price) notifySavers(p, "Price drop", `${p.title} is now ${naira(p.price)}, down from ${naira(was.price)}.`);
+      if (!was.soldOut && p.soldOut) notifySavers(p, "Sold out", `${p.title} is sold out for now.`);
+      if (was.soldOut && !p.soldOut) notifySavers(p, "Back in stock", `${p.title} is available again.`);
+    }
     res.json({ product: p.toPublic() });
   } catch (err) { next(err); }
 });

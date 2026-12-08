@@ -22,6 +22,8 @@ export const config = {
     from: process.env.MAIL_FROM || "",
     fromName: process.env.MAIL_FROM_NAME || "Yen Con",
   },
+  // Where new support messages are sent to you, and where users' email replies land. Optional.
+  supportInbox: (process.env.SUPPORT_EMAIL || "").trim(),
   appUrl: (process.env.APP_URL || "").trim().replace(/\/+$/, ""), // the main app, e.g. https://yencon.onrender.com
   // Browsers send origins with no trailing slash, in lower case. Clean what was typed in .env to match.
   clientOrigins: (process.env.CLIENT_ORIGIN || "").split(",").map((s) => s.trim().replace(/\/+$/, "").toLowerCase()).filter(Boolean),

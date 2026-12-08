@@ -5,6 +5,7 @@ import { requireAuth, requireRole } from "../middleware/auth.js";
 import { TOWNS } from "../constants.js";
 import { ID, text, optText, phone, images } from "../validate.js";
 import { deleteImages } from "../cloudinary.js";
+import { notify } from "../notify.js";
 
 const router = Router();
 // Any signed-in member can open a shop. Admins can't.
@@ -35,6 +36,7 @@ router.put("/me", ...members, async (req, res, next) => {
       { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true }
     );
     if (existing?.logo && existing.logo !== (logo || "")) deleteImages([existing.logo]); // the old logo was replaced or removed
+    if (!existing) notify([req.user._id], { type: "shop", title: "Your shop is open", body: `${s} is live on Yen Con. Add your first products, and our team will review your shop for the verified badge.`, link: "/dashboard/products/new" });
     // Opening a shop is what turns a member into a seller.
     if (req.user.role === "customer") await User.updateOne({ _id: req.user._id }, { role: "vendor" });
     const user = await User.findById(req.user._id);

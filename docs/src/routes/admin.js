@@ -6,7 +6,11 @@ import User from "../models/User.js";
 import Vendor from "../models/Vendor.js";
 import Product from "../models/Product.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
-import { ID, isStr } from "../validate.js";
+import Ticket from "../models/Ticket.js";
+import { ID, isStr, text } from "../validate.js";
+import { config } from "../config.js";
+import { mailReady, sendMail, supportReplyEmail } from "../mail.js";
+import { notify } from "../notify.js";
 import { cloudinaryReady, deleteImages } from "../cloudinary.js";
 import { findUnusedPhotos, deleteUnusedPhotos } from "../photoCleanup.js";
 
@@ -39,15 +43,16 @@ const flag = (body, key) => (typeof body?.[key] === "boolean" ? body[key] : unde
 
 router.get("/stats", async (_req, res, next) => {
   try {
-    const [users, vendors, pending, products, hidden, suspended] = await Promise.all([
+    const [users, vendors, pending, products, hidden, suspended, tickets] = await Promise.all([
       User.countDocuments(),
       Vendor.countDocuments(),
       Vendor.countDocuments({ verified: false, suspended: false }),
       Product.countDocuments(),
       Product.countDocuments({ hidden: true }),
       Vendor.countDocuments({ suspended: true }),
+      Ticket.countDocuments({ status: "open" }),
     ]);
-    res.json({ users, vendors, pending, products, hidden, suspended });
+    res.json({ users, vendors, pending, products, hidden, suspended, tickets });
   } catch (err) { next(err); }
 });
 
@@ -80,9 +85,19 @@ router.patch("/vendors/:id", async (req, res, next) => {
     const v = await Vendor.findById(req.params.id);
     if (!v) return bad(res);
     const verified = flag(req.body, "verified"), suspended = flag(req.body, "suspended");
+    const was = { verified: v.verified, suspended: v.suspended };
     if (verified !== undefined) v.verified = verified;
     if (suspended !== undefined) v.suspended = suspended;
     await v.save();
+    if (v.suspended !== was.suspended) {
+      notify([v.user], v.suspended
+        ? { type: "shop", title: "Your shop was suspended", body: "Contact support if you think this is a mistake.", link: "/support" }
+        : { type: "shop", title: "Your shop is active again", body: "Customers can see your shop and products again.", link: "/dashboard" });
+    } else if (v.verified !== was.verified) {
+      notify([v.user], v.verified
+        ? { type: "shop", title: "Your shop is verified", body: "Customers now see the verified badge on your shop.", link: "/dashboard" }
+        : { type: "shop", title: "Verification removed", body: "Your shop no longer shows the verified badge. Contact support to find out why.", link: "/support" });
+    }
     res.json({ ok: true });
   } catch (err) { next(err); }
 });
@@ -107,11 +122,23 @@ router.patch("/products/:id", async (req, res, next) => {
     if (!ID.test(req.params.id)) return bad(res);
     const p = await Product.findById(req.params.id);
     if (!p) return bad(res);
+    const was = { hidden: p.hidden, promoted: p.promoted === true };
     const hidden = flag(req.body, "hidden");
     if (hidden !== undefined) p.hidden = hidden;
     const promoted = flag(req.body, "promoted");
     if (promoted !== undefined) p.promoted = promoted;
     await p.save();
+    const owner = (await Vendor.findById(p.vendor).select("user"))?.user;
+    if (owner && p.hidden !== was.hidden) {
+      notify([owner], p.hidden
+        ? { type: "product", title: "A product was hidden", body: `"${p.title}" is hidden from customers. Contact support for details.`, link: "/support" }
+        : { type: "product", title: "Your product is visible again", body: `"${p.title}" can be seen by customers again.`, link: `/product/${p._id}` });
+    }
+    if (owner && p.promoted !== was.promoted) {
+      notify([owner], p.promoted
+        ? { type: "product", title: "Your product is now an ad", body: `"${p.title}" is shown on the Ads page.`, link: `/product/${p._id}` }
+        : { type: "product", title: "Ad ended", body: `"${p.title}" is no longer on the Ads page.`, link: `/product/${p._id}` });
+    }
     res.json({ ok: true });
   } catch (err) { next(err); }
 });
@@ -122,6 +149,8 @@ router.delete("/products/:id", async (req, res, next) => {
     const gone = await Product.findByIdAndDelete(req.params.id);
     if (!gone) return bad(res);
     deleteImages(gone.images);
+    const owner = (await Vendor.findById(gone.vendor).select("user"))?.user;
+    if (owner) notify([owner], { type: "product", title: "A product was removed", body: `"${gone.title}" was removed by the Yen Con team. Contact support for details.`, link: "/support" });
     res.json({ ok: true });
   } catch (err) { next(err); }
 });
@@ -194,6 +223,67 @@ router.delete("/users/:id", async (req, res, next) => {
     await User.deleteOne({ _id: u._id });
     deleteImages(photos);
     res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+// ---- Support tickets. Replies are sent to the person by email. ----------------------------------------------
+router.get("/tickets", async (req, res, next) => {
+  try {
+    const opts = listOptions(req.query, ["open", "answered", "closed"]);
+    const filter = {};
+    if (opts.filter !== "all") filter.status = opts.filter;
+    if (opts.q) {
+      const r = contains(opts.q);
+      filter.$or = [{ subject: r }, { name: r }, { email: r }];
+    }
+    await sendPage(res, Ticket, filter, opts, { map: (t) => t.toPublic() });
+  } catch (err) { next(err); }
+});
+
+router.post("/tickets/:id/reply", async (req, res, next) => {
+  try {
+    if (!ID.test(req.params.id)) return bad(res);
+    const t = await Ticket.findById(req.params.id);
+    if (!t) return bad(res);
+    const reply = text(req.body?.text, 1, 3000);
+    if (!reply) return res.status(400).json({ error: "Write a reply (up to 3000 characters)." });
+    if (!mailReady()) return res.status(503).json({ error: "Email isn't set up on the server, so the reply can't be sent." });
+    try {
+      await sendMail({ to: t.email, replyTo: config.supportInbox || undefined, ...supportReplyEmail({ name: t.name, subject: t.subject, reply, original: t.message }) });
+    } catch (err) {
+      console.error("Support reply failed:", err.message);
+      return res.status(502).json({ error: "The email couldn't be sent. Try again in a moment." });
+    }
+    t.replies.push({ by: req.user.name, text: reply }); // only recorded once the email really went out
+    t.status = "answered";
+    await t.save();
+    res.json({ ticket: t.toPublic() });
+  } catch (err) { next(err); }
+});
+
+router.patch("/tickets/:id", async (req, res, next) => {
+  try {
+    if (!ID.test(req.params.id)) return bad(res);
+    if (!["open", "closed"].includes(req.body?.status)) return res.status(400).json({ error: "Bad request." });
+    const t = await Ticket.findByIdAndUpdate(req.params.id, { status: req.body.status }, { new: true });
+    if (!t) return bad(res);
+    res.json({ ticket: t.toPublic() });
+  } catch (err) { next(err); }
+});
+
+// ---- Announcement: a message from the Yen Con team that lands in every member's notifications ----
+router.post("/announcements", async (req, res, next) => {
+  try {
+    const title = text(req.body?.title, 3, 100), body = text(req.body?.body, 1, 300);
+    const link = req.body?.link === undefined || req.body.link === "" ? "" : req.body.link;
+    if (!title) return res.status(400).json({ error: "Add a title (3 to 100 characters)." });
+    if (!body) return res.status(400).json({ error: "Write the message (up to 300 characters)." });
+    // A link may only point inside the app, never to another site.
+    if (link && !(isStr(link) && link.length <= 100 && /^\/(?!\/)[A-Za-z0-9/_\-?=&.%]*$/.test(link))) return res.status(400).json({ error: "The link must be a page in the app, like /ads." });
+    const ids = (await User.find({ suspended: false }).select("_id").lean()).map((u) => u._id);
+    const sent = await notify(ids, { type: "system", title, body, link });
+    if (ids.length && sent === 0) return res.status(502).json({ error: "The announcement couldn't be sent. Try again." });
+    res.json({ sent });
   } catch (err) { next(err); }
 });
 

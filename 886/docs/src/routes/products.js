@@ -1,0 +1,121 @@
+import { Router } from "express";
+import mongoose from "mongoose";
+import Product from "../models/Product.js";
+import Vendor from "../models/Vendor.js";
+import { requireAuth, requireRole } from "../middleware/auth.js";
+import { CATEGORIES, TOWNS } from "../constants.js";
+import { ID, isStr, text, optText, images } from "../validate.js";
+import { deleteImages } from "../cloudinary.js";
+import { notifySavers, naira } from "../notify.js";
+
+const router = Router();
+const vendorOnly = [requireAuth, requireRole("vendor")];
+const myShop = (req) => Vendor.findOne({ user: req.user._id });
+
+function parse(body) {
+  const { title, description, price, category, images: imgs } = body || {};
+  const t = text(title, 2, 80), d = optText(description, 500), im = images(imgs ?? []);
+  const pr = typeof price === "number" || isStr(price) ? Number(price) : NaN;
+  if (!t) return { error: "Enter a product name (2 to 80 characters)." };
+  if (d === null) return { error: "The description is too long (500 characters max)." };
+  if (!Number.isInteger(pr) || pr < 1 || pr > 1e9) return { error: "Enter a valid price in naira." };
+  if (!CATEGORIES.includes(category)) return { error: "Choose a category." };
+  if (!im) return { error: "Photos must be uploaded through Yen Con (5 max)." };
+  return { data: { title: t, description: d, price: pr, category, images: im } };
+}
+
+// Public listing with search, filters and pagination.
+router.get("/", async (req, res, next) => {
+  try {
+    const q = isStr(req.query.q) ? req.query.q.trim().slice(0, 80) : "";
+    const category = CATEGORIES.includes(req.query.category) ? req.query.category : null;
+    const town = TOWNS.includes(req.query.town) ? req.query.town : null;
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(40, Math.max(1, parseInt(req.query.limit) || 20));
+
+    const vendorFilter = { suspended: false };
+    if (town) vendorFilter.town = town;
+    const allIds = await Vendor.distinct("_id", vendorFilter);
+    const only = ID.test(String(req.query.vendor || "")) ? String(req.query.vendor) : null;
+    const vendorIds = only ? allIds.filter((i) => String(i) === only) : allIds;
+
+    // mongoose.trusted marks operators we wrote ourselves, so the injection guard leaves them alone.
+    const filter = { hidden: false, vendor: mongoose.trusted({ $in: vendorIds }) };
+    if (category) filter.category = category;
+    if (req.query.promoted === "1") filter.promoted = true; // the Ads page
+    if (q) filter.$text = mongoose.trusted({ $search: q });
+
+    const [items, total] = await Promise.all([
+      Product.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).populate("vendor"),
+      Product.countDocuments(filter),
+    ]);
+    res.json({ items: items.map((p) => p.toPublic()), page, pages: Math.ceil(total / limit), total });
+  } catch (err) { next(err); }
+});
+
+// A vendor's own products, including sold-out and hidden ones.
+router.get("/mine", ...vendorOnly, async (req, res, next) => {
+  try {
+    const shop = await myShop(req);
+    if (!shop) return res.json({ items: [] });
+    const items = await Product.find({ vendor: shop._id }).sort({ createdAt: -1 });
+    res.json({ items: items.map((p) => p.toPublic()) });
+  } catch (err) { next(err); }
+});
+
+router.get("/:id", async (req, res, next) => {
+  try {
+    if (!ID.test(req.params.id)) return res.status(404).json({ error: "Product not found." });
+    const p = await Product.findOne({ _id: req.params.id, hidden: false }).populate("vendor");
+    if (!p || !p.vendor || p.vendor.suspended) return res.status(404).json({ error: "Product not found." });
+    res.json({ product: p.toPublic() });
+  } catch (err) { next(err); }
+});
+
+router.post("/", ...vendorOnly, async (req, res, next) => {
+  try {
+    const shop = await myShop(req);
+    if (!shop) return res.status(400).json({ error: "Set up your shop profile first." });
+    if (shop.suspended) return res.status(403).json({ error: "This shop is suspended." });
+    const { data, error } = parse(req.body);
+    if (error) return res.status(400).json({ error });
+    const p = await Product.create({ ...data, vendor: shop._id });
+    res.status(201).json({ product: p.toPublic() });
+  } catch (err) { next(err); }
+});
+
+router.put("/:id", ...vendorOnly, async (req, res, next) => {
+  try {
+    const shop = await myShop(req);
+    if (!shop || !ID.test(req.params.id)) return res.status(404).json({ error: "Product not found." });
+    const p = await Product.findOne({ _id: req.params.id, vendor: shop._id }); // owner only
+    if (!p) return res.status(404).json({ error: "Product not found." });
+    const { data, error } = parse(req.body);
+    if (error) return res.status(400).json({ error });
+    const before = [...p.images];
+    const was = { price: p.price, soldOut: p.soldOut };
+    Object.assign(p, data);
+    if (typeof req.body.soldOut === "boolean") p.soldOut = req.body.soldOut;
+    await p.save();
+    deleteImages(before.filter((u) => !p.images.includes(u))); // photos the seller removed or replaced
+    if (!p.hidden) { // tell the people who saved this product
+      if (p.price < was.price) notifySavers(p, "Price drop", `${p.title} is now ${naira(p.price)}, down from ${naira(was.price)}.`);
+      if (!was.soldOut && p.soldOut) notifySavers(p, "Sold out", `${p.title} is sold out for now.`);
+      if (was.soldOut && !p.soldOut) notifySavers(p, "Back in stock", `${p.title} is available again.`);
+    }
+    res.json({ product: p.toPublic() });
+  } catch (err) { next(err); }
+});
+
+router.delete("/:id", ...vendorOnly, async (req, res, next) => {
+  try {
+    const shop = await myShop(req);
+    if (!shop || !ID.test(req.params.id)) return res.status(404).json({ error: "Product not found." });
+    const gone = await Product.findOneAndDelete({ _id: req.params.id, vendor: shop._id }); // owner only
+    if (!gone) return res.status(404).json({ error: "Product not found." });
+    deleteImages(gone.images);
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+export default router;

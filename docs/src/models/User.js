@@ -11,6 +11,7 @@ const userSchema = new mongoose.Schema(
     passwordChangedAt: { type: Date },
     resetTokenHash: { type: String, select: false }, // sha-256 of the emailed reset token (never the token itself)
     resetExpires: { type: Date },
+    saved: { type: [mongoose.Schema.Types.ObjectId], default: [], select: false }, // products saved for later, synced across devices
     failedLogins: { type: Number, default: 0 }, // wrong passwords in a row (login lockout)
     lastFailedAt: { type: Date },
     lockUntil: { type: Date }, // while this is in the future, logins are refused
@@ -21,5 +22,7 @@ const userSchema = new mongoose.Schema(
 userSchema.methods.toPublic = function () {
   return { id: this._id, name: this.name, email: this.email, phone: this.phone, role: this.role };
 };
+
+userSchema.index({ saved: 1 }); // finds who saved a product
 
 export default mongoose.model("User", userSchema);

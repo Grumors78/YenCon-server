@@ -5,6 +5,7 @@ import rateLimit from "express-rate-limit";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
+import { notify } from "../notify.js";
 import { config } from "../config.js";
 import { requireAuth } from "../middleware/auth.js";
 import { mailReady, sendMail, resetEmail } from "../mail.js";
@@ -59,6 +60,7 @@ router.post("/signup", async (req, res, next) => {
 
     // Everyone starts as a normal member who can buy. Opening a shop (PUT /vendors/me) is what makes someone a seller.
     const user = await User.create({ name: name.trim(), ...id, role: "customer", passwordHash: await bcrypt.hash(password, 12) });
+    notify([user._id], { type: "system", title: "Welcome to Yen Con", body: "Save products you like and chat with sellers on WhatsApp to order.", link: "/" });
     res.status(201).json({ token: sign(user), user: user.toPublic() });
   } catch (err) {
     if (err.code === 11000) return res.status(409).json({ error: "An account with these details already exists." });
