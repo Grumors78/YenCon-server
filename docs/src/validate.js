@@ -8,11 +8,16 @@ export const text = (v, min, max) => (isStr(v) && v.trim().length >= min && v.tr
 // Optional text: "" when empty, null when invalid.
 export const optText = (v, max) => (v === undefined || v === "" ? "" : text(v, 1, max));
 
-// Digits only, no "+" (the format wa.me links need), or null.
+// Digits only, no "+", country code first (the format wa.me links need), or null.
+// Nigerian numbers are often typed the local way (0703...) or with a stray zero (+234 0703...). Both become 234703...
 export const phone = (v) => {
   if (!isStr(v)) return null;
   const p = v.replace(/[\s-]/g, "");
-  return /^\+?\d{10,15}$/.test(p) ? p.replace(/^\+/, "") : null;
+  if (!/^\+?\d{10,15}$/.test(p)) return null;
+  const digits = p.replace(/^\+/, "");
+  if (/^0\d{10}$/.test(digits)) return "234" + digits.slice(1);
+  if (/^2340\d{10}$/.test(digits)) return "234" + digits.slice(4);
+  return digits;
 };
 
 // Only accept image links that came from our own Cloudinary account.

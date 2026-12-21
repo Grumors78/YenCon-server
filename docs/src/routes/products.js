@@ -24,14 +24,20 @@ function parse(body) {
   return { data: { title: t, description: d, price: pr, category, images: im } };
 }
 
+// Turns one typed word into a safe, case-insensitive "contains" match (same idea as the admin lists).
+const contains = (w) => new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+
 // Public listing with search, filters and pagination.
 router.get("/", async (req, res, next) => {
   try {
     const q = isStr(req.query.q) ? req.query.q.trim().slice(0, 80) : "";
-    const category = CATEGORIES.includes(req.query.category) ? req.query.category : null;
+    const wanted = isStr(req.query.category) ? req.query.category : "";
+    const category = CATEGORIES.includes(wanted) ? wanted : null;
     const town = TOWNS.includes(req.query.town) ? req.query.town : null;
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const limit = Math.min(40, Math.max(1, parseInt(req.query.limit) || 20));
+    // A category this server does not know matches nothing. (Ignoring it quietly showed every product under the wrong heading.)
+    if (wanted && !category) return res.json({ items: [], page, pages: 0, total: 0 });
 
     const vendorFilter = { suspended: false };
     if (town) vendorFilter.town = town;
@@ -43,13 +49,34 @@ router.get("/", async (req, res, next) => {
     const filter = { hidden: false, vendor: mongoose.trusted({ $in: vendorIds }) };
     if (category) filter.category = category;
     if (req.query.promoted === "1") filter.promoted = true; // the Ads page
-    if (q) filter.$text = mongoose.trusted({ $search: q });
+    if (q) {
+      // Matches while the visitor is still typing ("sam" finds "Samsung"). Every word must appear in the
+      // name or description, in any order, so "phone samsung" finds "Samsung phone".
+      filter.$and = q.split(/\s+/).filter(Boolean).slice(0, 5).map((w) => {
+        const r = contains(w);
+        return { $or: [{ title: r }, { description: r }] };
+      });
+    }
 
     const [items, total] = await Promise.all([
       Product.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).populate("vendor"),
       Product.countDocuments(filter),
     ]);
     res.json({ items: items.map((p) => p.toPublic()), page, pages: Math.ceil(total / limit), total });
+  } catch (err) { next(err); }
+});
+
+// How many products each category has, for the Categories page. Counts only what the public can see.
+router.get("/counts", async (_req, res, next) => {
+  try {
+    const vendorIds = await Vendor.distinct("_id", { suspended: false });
+    const rows = await Product.aggregate([
+      { $match: { hidden: false, vendor: { $in: vendorIds } } },
+      { $group: { _id: "$category", n: { $sum: 1 } } },
+    ]);
+    const counts = {};
+    for (const r of rows) if (CATEGORIES.includes(r._id)) counts[r._id] = r.n;
+    res.json({ counts });
   } catch (err) { next(err); }
 });
 

@@ -8,7 +8,7 @@
 ## Endpoints
 - Auth: `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/change-password`, `GET /api/auth/me`
 - Forgot password (email): `POST /api/auth/forgot-password` `{ email }`, `POST /api/auth/reset-password` `{ token, password }`. Needs `BREVO_API_KEY`, `MAIL_FROM` and `APP_URL`. Accounts with only a phone number can't use it: reset those from the admin app.
-- Products (public): `GET /api/products?q=&category=&town=&page=`, `GET /api/products/:id`
+- Products (public): `GET /api/products?q=&category=&town=&page=`, `GET /api/products/counts` (`{ counts: { Fashion: 3, ... } }`), `GET /api/products/:id`. An unknown `category` returns no products.
 - Shops (public): `GET /api/vendors/:id`
 - Vendor only: `GET/PUT /api/vendors/me`, `GET /api/products/mine`, `POST /api/products`, `PUT/DELETE /api/products/:id`, `POST /api/uploads/sign`
 
@@ -22,4 +22,6 @@
 - CORS: the browser addresses allowed to call this API come from `CLIENT_ORIGIN`. A blocked address is logged as `CORS: blocked <address>`.
 
 Make yourself admin: sign up, then `npm run make-admin -- your@email.com`.
-Edit towns and categories in `src/constants.js`.
+Edit towns and categories in `src/constants.js`. The front end's `src/lib.js` must list the same categories.
+
+At every start the server runs `src/migrate.js`, which renames the old category "Home" to "Home & living" and turns shop WhatsApp numbers like `0703...` into `234703...`. It does nothing once the data is already fixed, so it is safe to run again.
