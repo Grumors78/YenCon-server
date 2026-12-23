@@ -10,6 +10,7 @@
 - Forgot password (email): `POST /api/auth/forgot-password` `{ email }`, `POST /api/auth/reset-password` `{ token, password }`. Needs `BREVO_API_KEY`, `MAIL_FROM` and `APP_URL`. Accounts with only a phone number can't use it: reset those from the admin app.
 - Products (public): `GET /api/products?q=&category=&town=&page=`, `GET /api/products/counts` (`{ counts: { Fashion: 3, ... } }`), `GET /api/products/:id`. An unknown `category` returns no products.
 - Shops (public): `GET /api/vendors/:id`
+- Share links (public): `GET /s/p/:id` (product), `GET /s/v/:id` (shop). Social apps get a preview card; people are redirected to the app. Needs `APP_URL`.
 - Vendor only: `GET/PUT /api/vendors/me`, `GET /api/products/mine`, `POST /api/products`, `PUT/DELETE /api/products/:id`, `POST /api/uploads/sign`
 
 - Admin only (used by the separate admin app): `GET /api/admin/stats`, `PATCH /api/admin/vendors|products|users/:id`, `DELETE /api/admin/products/:id`
