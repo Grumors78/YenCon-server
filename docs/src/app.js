@@ -39,6 +39,8 @@ app.use(express.json({ limit: "10kb" }));
 // Counts login, signup and password attempts only. GET /auth/me runs on every page load and must not use up the allowance.
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, skip: (req) => req.method === "GET", standardHeaders: true, legacyHeaders: false, message: { error: "Too many attempts. Try again in a few minutes." } });
 
+// Home route so the root address answers 200 (scanners and uptime checks need it).
+app.get("/", (_req, res) => res.json({ ok: true }));
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
 // The red-badge check is tiny and the app asks for it now and then, so it doesn't count toward the limit.
 const apiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 400, skip: (req) => req.method === "GET" && req.path === "/notifications/unread-count", standardHeaders: true, legacyHeaders: false, message: { error: "Too many requests. Slow down." } });
