@@ -3,7 +3,8 @@ import mongoose from "mongoose";
 import Product from "../models/Product.js";
 import Vendor from "../models/Vendor.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
-import { CATEGORIES, TOWNS } from "../constants.js";
+import { CATEGORIES, TOWNS, CONDITIONS, PRICE_TYPES, DELIVERY, SUBCATEGORIES } from "../constants.js";
+import { config } from "../config.js";
 import { ID, isStr, text, optText, images } from "../validate.js";
 import { deleteImages } from "../cloudinary.js";
 import { notifySavers, naira } from "../notify.js";
@@ -12,16 +13,41 @@ const router = Router();
 const vendorOnly = [requireAuth, requireRole("vendor")];
 const myShop = (req) => Vendor.findOne({ user: req.user._id });
 
-function parse(body) {
+// `current` is the saved product when editing. A new field that isn't sent keeps its saved value.
+function parse(body, current) {
   const { title, description, price, category, images: imgs } = body || {};
-  const t = text(title, 2, 80), d = optText(description, 500), im = images(imgs ?? []);
+  const t = text(title, 2, 80), d = optText(description, 1000), im = images(imgs ?? []);
   const pr = typeof price === "number" || isStr(price) ? Number(price) : NaN;
   if (!t) return { error: "Enter a product name (2 to 80 characters)." };
-  if (d === null) return { error: "The description is too long (500 characters max)." };
+  if (d === null) return { error: "The description is too long (1,000 characters max)." };
   if (!Number.isInteger(pr) || pr < 1 || pr > 1e9) return { error: "Enter a valid price in naira." };
   if (!CATEGORIES.includes(category)) return { error: "Choose a category." };
   if (!im) return { error: "Photos must be uploaded through Yen Con (5 max)." };
-  return { data: { title: t, description: d, price: pr, category, images: im } };
+  
+  const sent = (k) => body[k] !== undefined;
+  const extra = {};
+  if (sent("subcategory")) {
+    if (body.subcategory !== "" && !SUBCATEGORIES[category].includes(body.subcategory)) return { error: "Choose a subcategory from the list." };
+    extra.subcategory = body.subcategory;
+  } else if (current && current.category !== category) extra.subcategory = "";
+  if (sent("brand")) {
+    const b = optText(body.brand, 40);
+    if (b === null) return { error: "The brand is too long (40 characters max)." };
+    extra.brand = b;
+  }
+  for (const [key, list, label] of [["condition", CONDITIONS, "condition"], ["priceType", PRICE_TYPES, "price type"], ["delivery", DELIVERY, "delivery option"]]) {
+    if (!sent(key) || body[key] === "") continue;
+    if (!list.includes(body[key])) return { error: `Choose a valid ${label}.` };
+    extra[key] = body[key];
+  }
+  // Marking something sold out (or back in stock) must still work on older listings.
+  const stockToggle = current && typeof body.soldOut === "boolean" && body.soldOut !== current.soldOut;
+  if (config.requireNewFields && !stockToggle) {
+    if (!(extra.condition || current?.condition)) return { error: "Choose the item's condition." };
+    if (d.length < 20) return { error: "Describe the item in at least 20 characters." };
+    if (im.length === 0) return { error: "Add at least one photo." };
+  }
+  return { data: { title: t, description: d, price: pr, category, images: im, ...extra } };
 }
 
 // Turns one typed word into a safe, case-insensitive "contains" match (same idea as the admin lists).
@@ -117,7 +143,7 @@ router.put("/:id", ...vendorOnly, async (req, res, next) => {
     if (!shop || !ID.test(req.params.id)) return res.status(404).json({ error: "Product not found." });
     const p = await Product.findOne({ _id: req.params.id, vendor: shop._id }); // owner only
     if (!p) return res.status(404).json({ error: "Product not found." });
-    const { data, error } = parse(req.body);
+    const { data, error } = parse(req.body, p);
     if (error) return res.status(400).json({ error });
     const before = [...p.images];
     const was = { price: p.price, soldOut: p.soldOut };

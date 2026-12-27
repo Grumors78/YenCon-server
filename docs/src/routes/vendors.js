@@ -3,6 +3,7 @@ import Vendor from "../models/Vendor.js";
 import User from "../models/User.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { TOWNS } from "../constants.js";
+import { config } from "../config.js";
 import { ID, text, optText, phone, images } from "../validate.js";
 import { deleteImages } from "../cloudinary.js";
 import { notify } from "../notify.js";
@@ -14,7 +15,7 @@ const members = [requireAuth, requireRole("customer", "vendor")];
 router.get("/me", ...members, async (req, res, next) => {
   try {
     const v = await Vendor.findOne({ user: req.user._id });
-    res.json({ vendor: v ? v.toPublic() : null });
+    res.json({ vendor: v ? v.toOwner() : null });
   } catch (err) { next(err); }
 });
 
@@ -30,9 +31,27 @@ router.put("/me", ...members, async (req, res, next) => {
 
     const existing = await Vendor.findOne({ user: req.user._id });
     if (existing?.suspended) return res.status(403).json({ error: "This shop is suspended." });
+
+    // New fields: a field that isn't sent keeps its saved value, so older forms can't wipe it.
+    const sent = (k) => req.body?.[k] !== undefined;
+    const extra = {};
+    for (const [key, max, label] of [["area", 100, "area or landmark"], ["address", 200, "address"]]) {
+      if (sent(key)) {
+        const value = optText(req.body[key], max);
+        if (value === null) return res.status(400).json({ error: `Your ${label} is too long (${max} characters max).` });
+        extra[key] = value;
+      }
+      if (config.requireNewFields && !(extra[key] ?? existing?.[key])) return res.status(400).json({ error: `Enter your ${label}.` });
+    }
+    if (sent("callNumber")) {
+      const number = req.body.callNumber === "" ? "" : phone(req.body.callNumber);
+      if (number === null) return res.status(400).json({ error: "Enter a valid call number." });
+      extra.callNumber = number;
+    }
+    if (typeof req.body.showCall === "boolean") extra.showCall = req.body.showCall;
     const v = await Vendor.findOneAndUpdate(
       { user: req.user._id },
-      { shop: s, description: d, town, whatsapp: w, logo: logo || "" },
+      { shop: s, description: d, town, whatsapp: w, logo: logo || "", ...extra },
       { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true }
     );
     if (existing?.logo && existing.logo !== (logo || "")) deleteImages([existing.logo]); // the old logo was replaced or removed
@@ -40,7 +59,7 @@ router.put("/me", ...members, async (req, res, next) => {
     // Opening a shop is what turns a member into a seller.
     if (req.user.role === "customer") await User.updateOne({ _id: req.user._id }, { role: "vendor" });
     const user = await User.findById(req.user._id);
-    res.json({ vendor: v.toPublic(), user: user.toPublic() });
+    res.json({ vendor: v.toOwner(), user: user.toPublic() });
   } catch (err) { next(err); }
 });
 

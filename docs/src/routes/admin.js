@@ -71,7 +71,7 @@ router.get("/vendors", async (req, res, next) => {
     await sendPage(res, Vendor, filter, opts, {
       populate: ["user", "name email phone"],
       map: (v) => ({
-        ...v.toPublic(),
+        ...v.toOwner(),
         suspended: v.suspended,
         owner: v.user ? { name: v.user.name, email: v.user.email, phone: v.user.phone } : null,
       }),

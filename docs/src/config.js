@@ -26,6 +26,8 @@ export const config = {
   supportInbox: (process.env.SUPPORT_EMAIL || "").trim(),
   appUrl: (process.env.APP_URL || "").trim().replace(/\/+$/, ""), // the main app, e.g. https://yencon.onrender.com
   // Browsers send origins with no trailing slash, in lower case. Clean what was typed in .env to match.
+  // Set to "true" only after the new forms are live, so old forms keep saving until then.
+  requireNewFields: process.env.REQUIRE_NEW_FIELDS === "true",
   clientOrigins: (process.env.CLIENT_ORIGIN || "").split(",").map((s) => s.trim().replace(/\/+$/, "").toLowerCase()).filter(Boolean),
 };
 
