@@ -11,8 +11,8 @@ const productSchema = new mongoose.Schema(
     subcategory: { type: String, default: "" },
     brand: { type: String, trim: true, maxlength: 40, default: "" },
     condition: { type: String, enum: ["", "new", "used", "na"], default: "" },
-    priceType: { type: String, enum: ["fixed", "negotiable"], default: "fixed" },
-    delivery: { type: String, enum: ["pickup", "delivery", "both"], default: "pickup" },
+    priceType: { type: String, enum: ["", "fixed", "negotiable"], default: "" },
+    delivery: { type: String, enum: ["", "pickup", "delivery", "both"], default: "" },
     soldOut: { type: Boolean, default: false },
     hidden: { type: Boolean, default: false }, // set by an admin when moderating
     promoted: { type: Boolean, default: false, index: true }, // shown on the Ads page; set by an admin

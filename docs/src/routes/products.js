@@ -12,6 +12,7 @@ import { notifySavers, naira } from "../notify.js";
 const router = Router();
 const vendorOnly = [requireAuth, requireRole("vendor")];
 const myShop = (req) => Vendor.findOne({ user: req.user._id });
+const incomplete = (res) => res.status(403).json({ code: "SHOP_INCOMPLETE", error: "Complete your shop profile (area and full address) before posting or editing products." });
 
 // `current` is the saved product when editing. A new field that isn't sent keeps its saved value.
 function parse(body, current) {
@@ -44,6 +45,8 @@ function parse(body, current) {
   const stockToggle = current && typeof body.soldOut === "boolean" && body.soldOut !== current.soldOut;
   if (config.requireNewFields && !stockToggle) {
     if (!(extra.condition || current?.condition)) return { error: "Choose the item's condition." };
+    if (!(extra.priceType || current?.priceType)) return { error: "Choose a price type." };
+    if (!(extra.delivery || current?.delivery)) return { error: "Choose a delivery option." };
     if (d.length < 20) return { error: "Describe the item in at least 20 characters." };
     if (im.length === 0) return { error: "Add at least one photo." };
   }
@@ -130,6 +133,7 @@ router.post("/", ...vendorOnly, async (req, res, next) => {
     const shop = await myShop(req);
     if (!shop) return res.status(400).json({ error: "Set up your shop profile first." });
     if (shop.suspended) return res.status(403).json({ error: "This shop is suspended." });
+    if (config.requireNewFields && shop.missingFields().length) return incomplete(res);
     const { data, error } = parse(req.body);
     if (error) return res.status(400).json({ error });
     const p = await Product.create({ ...data, vendor: shop._id });
@@ -143,6 +147,9 @@ router.put("/:id", ...vendorOnly, async (req, res, next) => {
     if (!shop || !ID.test(req.params.id)) return res.status(404).json({ error: "Product not found." });
     const p = await Product.findOne({ _id: req.params.id, vendor: shop._id }); // owner only
     if (!p) return res.status(404).json({ error: "Product not found." });
+    // Marking sold out or back in stock stays allowed, so buyers aren't misled.
+    const stockToggle = typeof req.body?.soldOut === "boolean" && req.body.soldOut !== p.soldOut;
+    if (config.requireNewFields && !stockToggle && shop.missingFields().length) return incomplete(res);
     const { data, error } = parse(req.body, p);
     if (error) return res.status(400).json({ error });
     const before = [...p.images];

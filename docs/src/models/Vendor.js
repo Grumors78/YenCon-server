@@ -22,9 +22,14 @@ vendorSchema.methods.toPublic = function () {
   return { id: this._id, shop: this.shop, description: this.description, town: this.town, whatsapp: this.whatsapp, logo: this.logo, verified: this.verified, area: this.area, callNumber: this.showCall ? this.callNumber : "" };
 };
 
+// Shop details a seller must fill before posting or editing products.
+vendorSchema.methods.missingFields = function () {
+  return ["area", "address"].filter((k) => !this[k]);
+};
+
 // For the shop's own owner and admins only. Never send this to the public.
 vendorSchema.methods.toOwner = function () {
-  return { ...this.toPublic(), address: this.address, callNumber: this.callNumber, showCall: this.showCall === true };
+  return { ...this.toPublic(), address: this.address, callNumber: this.callNumber, showCall: this.showCall === true, missing: this.missingFields() };
 };
 
 export default mongoose.model("Vendor", vendorSchema);
