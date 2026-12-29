@@ -13,6 +13,8 @@ async function userFromToken(token) {
   // Always re-check the database so suspended users lose access immediately.
   const user = await User.findById(sub);
   if (!user || user.suspended) return null;
+  // Hard cap on every login, including older long-lived tokens.
+  if (Date.now() / 1000 - iat > (user.role === "admin" ? 2 : 24) * 3600) return null;
   // A password change or reset signs out every older login.
   if (user.passwordChangedAt && iat < Math.floor(user.passwordChangedAt.getTime() / 1000)) return null;
   return user;

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { encrypt, decrypt } from "../secure.js";
 
 const vendorSchema = new mongoose.Schema(
   {
@@ -9,7 +10,7 @@ const vendorSchema = new mongoose.Schema(
     whatsapp: { type: String, required: true },
     logo: { type: String, default: "" },
     area: { type: String, trim: true, maxlength: 100, default: "" }, // public area or landmark
-    address: { type: String, trim: true, maxlength: 200, default: "" }, // private: owner and admin only
+    address: { type: String, trim: true, default: "", set: encrypt, get: decrypt }, // private: owner and admin only
     callNumber: { type: String, default: "" },
     showCall: { type: Boolean, default: false },
     verified: { type: Boolean, default: false }, // only an admin can change this

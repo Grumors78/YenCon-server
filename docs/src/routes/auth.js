@@ -16,7 +16,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^\+?\d{10,15}$/;
 const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 12);
 
-const sign = (user) => jwt.sign({ sub: user._id }, config.jwtSecret, { expiresIn: config.jwtExpires });
+const sign = (user) => jwt.sign({ sub: user._id }, config.jwtSecret, { expiresIn: user.role === "admin" ? "2h" : config.jwtExpires });
 
 // ---- Login lockout: 5 wrong passwords in a row locks that account for 15 minutes ----------------
 const LOCK_AFTER = 5;

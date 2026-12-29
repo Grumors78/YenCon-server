@@ -10,7 +10,7 @@ export const config = {
   port: Number(process.env.PORT) || 5000,
   mongoUri: need("MONGODB_URI"),
   jwtSecret: need("JWT_SECRET"),
-  jwtExpires: process.env.JWT_EXPIRES || "7d",
+  jwtExpires: process.env.JWT_EXPIRES || "24h",
   cloudinary: {
     cloudName: process.env.CLOUDINARY_CLOUD_NAME || "",
     apiKey: process.env.CLOUDINARY_API_KEY || "",

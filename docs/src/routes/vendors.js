@@ -63,6 +63,23 @@ router.put("/me", ...members, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// Public shop search: every typed word must appear in the shop name, description, area or town.
+router.get("/", async (req, res, next) => {
+  try {
+    const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 60) : "";
+    const filter = { suspended: false, verified: true }; // search lists verified shops only
+    if (TOWNS.includes(req.query.town)) filter.town = req.query.town;
+    if (q) {
+      filter.$and = q.split(/\s+/).slice(0, 5).map((w) => {
+        const r = new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+        return { $or: [{ shop: r }, { description: r }, { area: r }, { town: r }] };
+      });
+    }
+    const list = await Vendor.find(filter).sort({ createdAt: -1 }).limit(10);
+    res.json({ vendors: list.map((v) => v.toPublic()) });
+  } catch (err) { next(err); }
+});
+
 router.get("/:id", async (req, res, next) => {
   try {
     if (!ID.test(req.params.id)) return res.status(404).json({ error: "Shop not found." });
