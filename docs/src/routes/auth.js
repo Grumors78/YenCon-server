@@ -33,7 +33,7 @@ async function recordFailedLogin(user) {
   const updated = await User.findOneAndUpdate(
     { _id: user._id },
     stale ? { $set: { failedLogins: 1, lastFailedAt: new Date(now) } } : { $inc: { failedLogins: 1 }, $set: { lastFailedAt: new Date(now) } },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!updated || updated.failedLogins < LOCK_AFTER) return null;
   const until = new Date(now + LOCK_MINUTES * 60 * 1000);

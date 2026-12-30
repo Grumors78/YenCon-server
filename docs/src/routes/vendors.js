@@ -52,7 +52,7 @@ router.put("/me", ...members, async (req, res, next) => {
     const v = await Vendor.findOneAndUpdate(
       { user: req.user._id },
       { shop: s, description: d, town, whatsapp: w, logo: logo || "", ...extra },
-      { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true }
+      { upsert: true, returnDocument: "after", setDefaultsOnInsert: true, runValidators: true }
     );
     if (existing?.logo && existing.logo !== (logo || "")) deleteImages([existing.logo]); // the old logo was replaced or removed
     if (!existing) notify([req.user._id], { type: "shop", title: "Your shop is open", body: `${s} is live on Yen Con. Add your first products, and our team will review your shop for the verified badge.`, link: "/dashboard/products/new" });

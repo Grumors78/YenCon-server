@@ -14,7 +14,8 @@ export async function fixOldData() {
   // WhatsApp links need the country code: 0703... becomes 234703...
   const wa = await Vendor.updateMany(
     { whatsapp: /^0\d{10}$/ },
-    [{ $set: { whatsapp: { $concat: ["234", { $substrCP: ["$whatsapp", 1, 10] }] } } }]
+    [{ $set: { whatsapp: { $concat: ["234", { $substrCP: ["$whatsapp", 1, 10] }] } } }],
+    { updatePipeline: true }
   );
   if (wa.modifiedCount) console.log(`Fixed the WhatsApp number on ${wa.modifiedCount} shop(s).`);
 

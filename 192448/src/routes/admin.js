@@ -265,7 +265,7 @@ router.patch("/tickets/:id", async (req, res, next) => {
   try {
     if (!ID.test(req.params.id)) return bad(res);
     if (!["open", "closed"].includes(req.body?.status)) return res.status(400).json({ error: "Bad request." });
-    const t = await Ticket.findByIdAndUpdate(req.params.id, { status: req.body.status }, { new: true });
+    const t = await Ticket.findByIdAndUpdate(req.params.id, { status: req.body.status }, { returnDocument: "after" });
     if (!t) return bad(res);
     res.json({ ticket: t.toPublic() });
   } catch (err) { next(err); }
