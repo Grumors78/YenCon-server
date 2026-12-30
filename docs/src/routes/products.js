@@ -56,6 +56,13 @@ function parse(body, current) {
 // Turns one typed word into a safe, case-insensitive "contains" match (same idea as the admin lists).
 const contains = (w) => new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
 
+// _id breaks ties, so paging never repeats or skips a product.
+const SORTS = new Map([
+  ["newest", { createdAt: -1, _id: -1 }],
+  ["price_asc", { price: 1, _id: -1 }],
+  ["price_desc", { price: -1, _id: -1 }],
+]);
+
 // Public listing with search, filters and pagination.
 router.get("/", async (req, res, next) => {
   try {
@@ -78,6 +85,14 @@ router.get("/", async (req, res, next) => {
     const filter = { hidden: false, vendor: mongoose.trusted({ $in: vendorIds }) };
     if (category) filter.category = category;
     if (req.query.promoted === "1") filter.promoted = true; // the Ads page
+    // Search page filters. Unknown values are ignored.
+    if (CONDITIONS.includes(req.query.condition)) filter.condition = req.query.condition;
+    if (category && SUBCATEGORIES[category].includes(req.query.subcategory)) filter.subcategory = req.query.subcategory;
+    const price = {};
+    const min = Number(req.query.minPrice), max = Number(req.query.maxPrice);
+    if (min > 0 && Number.isFinite(min)) price.$gte = min;
+    if (max > 0 && Number.isFinite(max)) price.$lte = max;
+    if (Object.keys(price).length) filter.price = mongoose.trusted(price);
     if (q) {
       // Matches while the visitor is still typing ("sam" finds "Samsung"). Every word must appear in the
       // name or description, in any order, so "phone samsung" finds "Samsung phone".
@@ -88,7 +103,7 @@ router.get("/", async (req, res, next) => {
     }
 
     const [items, total] = await Promise.all([
-      Product.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).populate("vendor"),
+      Product.find(filter).sort(SORTS.get(req.query.sort) || SORTS.get("newest")).skip((page - 1) * limit).limit(limit).populate("vendor"),
       Product.countDocuments(filter),
     ]);
     res.json({ items: items.map((p) => p.toPublic()), page, pages: Math.ceil(total / limit), total });
