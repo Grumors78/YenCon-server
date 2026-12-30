@@ -34,6 +34,22 @@ export function resetEmail({ name, link, minutes }) {
 
 const nl2br = (s) => esc(s).replace(/\r?\n/g, "<br>");
 
+// What a seller receives when an admin verifies their shop.
+export function verifiedEmail({ name, shop, tier, link }) {
+  const first = name.trim().split(/\s+/)[0];
+  return {
+    subject: `Your shop is now Tier ${tier} verified`,
+    text: `Hi ${first},\n\nGood news: ${shop} has been verified on Yen Con. Your current level is Tier ${tier}.\n\nCustomers can now see the verified badge on your shop:\n${link}\n\nYen Con`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;color:#1b1b2f;line-height:1.5">
+<h2 style="margin:0 0 12px">Your shop is verified</h2>
+<p>Hi ${esc(first)},</p>
+<p>Good news: <strong>${esc(shop)}</strong> has been verified on Yen Con. Your current level is <strong>Tier ${tier}</strong>.</p>
+<p>Customers can now see the verified badge on your shop.</p>
+<p><a href="${esc(link)}" style="display:inline-block;background:#3f3cbb;color:#fff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:10px">Open your dashboard</a></p>
+</div>`,
+  };
+}
+
 // What the user receives when support answers their ticket.
 export function supportReplyEmail({ name, subject, reply, original }) {
   const first = name.trim().split(/\s+/)[0];

@@ -15,6 +15,9 @@ const vendorSchema = new mongoose.Schema(
     showCall: { type: Boolean, default: false },
     verified: { type: Boolean, default: false }, // only an admin can change this
     suspended: { type: Boolean, default: false },
+    tier: { type: Number, default: 1, min: 1 }, // verification level, shown once verified
+    tierNoticeAt: { type: Date }, // when the seller was told in the app
+    tierEmailAt: { type: Date }, // when the verification email was sent
   },
   { timestamps: true }
 );

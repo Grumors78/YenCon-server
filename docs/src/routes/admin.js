@@ -11,6 +11,7 @@ import { ID, isStr, text } from "../validate.js";
 import { config } from "../config.js";
 import { mailReady, sendMail, supportReplyEmail } from "../mail.js";
 import { notify } from "../notify.js";
+import { tellVerified } from "../verification.js";
 import { cloudinaryReady, deleteImages } from "../cloudinary.js";
 import { findUnusedPhotos, deleteUnusedPhotos } from "../photoCleanup.js";
 
@@ -94,9 +95,8 @@ router.patch("/vendors/:id", async (req, res, next) => {
         ? { type: "shop", title: "Your shop was suspended", body: "Contact support if you think this is a mistake.", link: "/support" }
         : { type: "shop", title: "Your shop is active again", body: "Customers can see your shop and products again.", link: "/dashboard" });
     } else if (v.verified !== was.verified) {
-      notify([v.user], v.verified
-        ? { type: "shop", title: "Your shop is verified", body: "Customers now see the verified badge on your shop.", link: "/dashboard" }
-        : { type: "shop", title: "Verification removed", body: "Your shop no longer shows the verified badge. Contact support to find out why.", link: "/support" });
+      if (v.verified) tellVerified(v); // not awaited: a mail problem must not block verification
+      else notify([v.user], { type: "shop", title: "Verification removed", body: "Your shop no longer shows the verified badge. Contact support to find out why.", link: "/support" });
     }
     res.json({ ok: true });
   } catch (err) { next(err); }
