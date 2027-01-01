@@ -9,7 +9,7 @@ import { config } from "../config.js";
 import { naira } from "../notify.js";
 
 const router = Router();
-const BOTS = /facebookexternalhit|facebot|^whatsapp|twitterbot|telegrambot|linkedinbot|slackbot|discordbot|pinterest|googlebot|bingbot/i;
+const BOTS = /facebookexternalhit|facebot|^whatsapp|twitterbot|telegrambot|linkedinbot|slackbot|discordbot|pinterest/i;
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 // A 1200x630 JPEG is what Facebook, WhatsApp and X show best.

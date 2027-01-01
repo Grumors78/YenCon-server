@@ -12,6 +12,7 @@ import savedRoutes from "./routes/saved.js";
 import notificationRoutes from "./routes/notifications.js";
 import supportRoutes from "./routes/support.js";
 import shareRoutes from "./routes/share.js";
+import sitemapRoutes from "./routes/sitemap.js";
 
 const app = express();
 app.set("trust proxy", 1); // correct client IPs behind Render, Railway, Vercel
@@ -55,6 +56,7 @@ app.use("/api/saved", savedRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/support", supportLimiter, supportRoutes);
 app.use("/s", rateLimit({ windowMs: 15 * 60 * 1000, limit: 600, standardHeaders: true, legacyHeaders: false }), shareRoutes);
+app.use("/sitemap.xml", rateLimit({ windowMs: 15 * 60 * 1000, limit: 100, standardHeaders: true, legacyHeaders: false }), sitemapRoutes);
 
 app.use((_req, res) => res.status(404).json({ error: "Not found." }));
 app.use((err, _req, res, _next) => {
